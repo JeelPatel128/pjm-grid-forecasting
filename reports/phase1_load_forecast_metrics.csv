@@ -1,0 +1,10 @@
+zone,model,MAPE_pct,RMSE_MW,hours
+pseg,xgb_with_fc,3.304,232.6,9652
+pseg,xgb_without_fc,3.966,280.1,9652
+pseg,pjm_midatl_scaled,6.519,442.5,9629
+pseg,seasonal_naive,12.283,959.7,9652
+rto,xgb_with_fc,1.722,2330.4,9672
+rto,xgb_without_fc,3.083,3879.0,9672
+rto,eia_published_fc,3.564,4366.4,9624
+rto,pjm_published_fc,3.582,4364.8,9649
+rto,seasonal_naive,8.908,12349.4,9672

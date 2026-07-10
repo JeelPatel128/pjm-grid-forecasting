@@ -1,0 +1,182 @@
+# PJM Grid Demand Forecasting and Price Spike Anatomy
+
+Probabilistic day-ahead load forecasting and rare-event price spike
+classification for the PSEG zone (northern New Jersey) of PJM, built
+end to end on public data with a MySQL warehouse, leakage-safe XGBoost
+models, SHAP explainability, and a Streamlit app. The project attaches
+a dollar value to forecast error using day-ahead vs real-time price
+spreads.
+
+## Why now
+
+- PJM demand is rising for the first time in roughly a decade, driven
+  by the data center buildout concentrated in PJM territory (Dominion
+  in northern Virginia above all). PJM's own 2025 load forecast raised
+  its 2030 summer peak projection by tens of GW versus prior vintages
+  (PJM Load Forecast Report, January 2025).
+- Capacity prices exploded: the 2025/2026 Base Residual Auction cleared
+  at $269.92/MW-day (up from $28.92 the prior year) and the 2026/2027
+  auction cleared at the $325/MW-day price cap (PJM auction results).
+- NERC's 2024 and 2025 Long-Term Reliability Assessments flag PJM among
+  regions with elevated resource adequacy risk as demand accelerates.
+
+Scarcity shows up hourly as load forecast misses and real-time price
+spikes. This project models both and prices the consequence.
+
+## Data sources and access strategy
+
+| Source | What | Access path |
+|---|---|---|
+| PJM Data Miner 2 | DA and RT hourly LMP (PSEG, WESTERN HUB, PJM-RTO), metered zonal load, historical load forecast vintages | Public API `api.pjm.com/api/v1` via the anonymous guest subscription key that dataminer2.pjm.com serves to every visitor in its public `config/settings.json`. The key is fetched at runtime, never hardcoded. The gridstatus library accepts the same key; bulk history here uses direct feed queries for finer filter control. Feeds: `rt_hrl_lmps`, `da_hrl_lmps`, `hrl_load_metered`, `load_frcstd_hist`. |
+| PJM manual fallback | Any range the API refuses | Export CSV from dataminer2.pjm.com (same feed names as above) and drop into `data/raw/pjm/`. Never committed: PJM terms prohibit redistributing bulk exports, so `data/` is gitignored. |
+| EIA API v2 | EIA-930 hourly demand, day-ahead demand forecast, net generation and fuel mix for PJM; Henry Hub daily spot | `electricity/rto/region-data` (types D, DF, NG), `electricity/rto/fuel-type-data`, `natural-gas/pri/fut` (series RNGWHHD). Free API key in `.env`. |
+| Open-Meteo | ERA5 hourly weather for Newark NJ, Philadelphia PA, Chicago IL, Dulles VA | `archive-api.open-meteo.com/v1/archive`, free, no key. |
+
+Notes discovered during ingestion (documented so a reviewer sees the
+deliberate access strategy):
+
+- PJM queries older than roughly 731 days switch to archived-data rules
+  that forbid `fields` and pnode filters; the pipeline detects the 400
+  and falls back to a `type=ZONE`/`type=HUB` query filtered client-side.
+  With that fallback, hourly LMP coverage reaches the full 2020-01-01
+  to present window, including Winter Storm Elliott (December 2022).
+- PJM publishes historical load forecasts at region level only (RTO,
+  MIDATL, and transmission regions), not per zone. The day-ahead
+  vintage kept is the last forecast evaluated before 10:00 ET on the
+  prior day, ahead of the 11:00 ET day-ahead market close.
+- gridstatus (>=0.36) requires a `PJM_API_KEY`; the runtime guest key
+  satisfies it. This project standardizes on the direct feed queries
+  described above.
+
+### Actual coverage achieved
+
+| Table | Range | Rows |
+|---|---|---|
+| pjm_lmp_hourly (DA + RT, 3 nodes) | 2020-01-01 to present | filled after ingest |
+| pjm_load_hourly (PSEG) | 2020-01-01 to present | filled after ingest |
+| pjm_load_forecast_hourly (RTO, MIDATL) | 2020-01-01 to present | filled after ingest |
+| eia_demand_hourly / eia_fuel_mix_hourly | 2020-01-01 to present | filled after ingest |
+| weather_hourly (4 cities) | 2020-01-01 to present | filled after ingest |
+| gas_daily (Henry Hub) | 2020-01-02 to present | filled after ingest |
+
+## Architecture
+
+```
+src/data       ingestion (PJM, EIA, Open-Meteo) -> MySQL upserts + quality flags
+src/features   hourly modeling frame, leakage-safe feature builder
+src/models     XGBoost load forecast (point + quantile), spike classifier
+src/evaluation metrics, case study, plot style
+app/           Streamlit (reads MySQL only, no API calls at render time)
+notebooks/     01 EDA, 02 DART economics
+reports/       data quality report, model card, case study, figures
+tests/         leakage and idempotency unit tests
+```
+
+MySQL schema: hourly fact tables keyed on (timestamp_utc, entity)
+with `INSERT ... ON DUPLICATE KEY UPDATE` upserts, so every ingestion
+script is idempotent and re-runs repair revised preliminary data
+instead of duplicating rows. A `quality_flag` column carries the data
+quality verdict (missing, zero, rolling-MAD outlier); flagged rows are
+kept, never silently dropped, because EIA-930 is preliminary as-is
+data.
+
+## Leakage discipline
+
+The models forecast day D using only what exists the morning of D-1:
+
+- Chronological splits everywhere; walk-forward evaluation with the
+  model retrained each monthly fold on prior history only.
+- No 24h load lag: at the day-ahead issue time most of D-1 has not
+  happened. Lags are 48h and 168h, plus the freshest observable load
+  (prior morning) as an explicit feature.
+- Henry Hub gas enters lagged one day. Fuel mix shares enter lagged 48h.
+- The spike label threshold (rolling 365-day p95 of RT LMP) is lagged
+  one hour so a spike never helps define its own threshold, and the
+  trailing 30-day spike frequency feature is lagged 48h.
+- The day-ahead LMP for hour H publishes about 13:30 ET on D-1, after
+  the DA market closes. The spike model therefore ships two variants:
+  strict (no DA LMP, valid for DA-market decisions) and with_dalmp
+  (valid for RT-horizon decisions after the DA market clears).
+- Known flattery: ERA5 realized weather stands in for a day-ahead
+  weather forecast, and PJM metered load is settlement-quality data
+  that arrives slower in production. Both are listed in Limitations.
+
+## Results
+
+Filled in by the phase checkpoints; see reports/ for the full tables.
+
+### Day-ahead load forecast (walk-forward, 12 monthly folds)
+
+See `reports/phase1_load_forecast_metrics.csv`.
+
+### Price spike classifier
+
+See `reports/model_card.md` and `reports/phase2_spike_metrics.csv`.
+Accuracy is deliberately not reported: at a ~5 percent positive rate a
+silent model is ~95 percent accurate.
+
+### Business value
+
+See `notebooks/02_dart_economics.ipynb` and `reports/case_study.md`.
+
+## Reproduction
+
+```bash
+git clone <repo>
+cd pjm-grid-forecasting
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+brew install libomp   # macOS only: OpenMP runtime for XGBoost
+cp .env.example .env        # add your EIA key and MySQL credentials
+mysql -u root -p -e "CREATE DATABASE pjm_grid;
+  CREATE USER 'pjm'@'localhost' IDENTIFIED BY '<password>';
+  GRANT ALL PRIVILEGES ON pjm_grid.* TO 'pjm'@'localhost';"
+make ingest                  # full history, ~30-45 min on first run
+make validate                # phase 0 checkpoint
+python -m src.models.load_forecast   # phase 1
+python -m src.models.spike_classifier  # phase 2
+python -m src.evaluation.case_study    # phase 3
+make app                     # streamlit app
+```
+
+`python refresh_data.py` tops up the warehouse incrementally with a
+2-day overlap to absorb revisions to preliminary data.
+
+## Limitations
+
+- EIA-930 is preliminary, as-reported data; values revise after
+  publication. The pipeline re-upserts on refresh and flags anomalies
+  rather than repairing them.
+- PJM archived-data rules constrain filters on older ranges; the
+  fallback path is slower and the manual CSV route documents itself in
+  the table above if PJM tightens access further.
+- Historical PJM load forecasts exist at region level only, so the
+  PSEG benchmark uses a scaled MIDATL forecast, which understates the
+  benchmark's skill at zone level.
+- ERA5 realized weather substitutes for a forecast; production skill
+  would be somewhat lower, especially for spike recall on
+  weather-driven events.
+- The forecast-error cost literature the DART framing descends from is
+  older vintage (mid-2010s); the notebook derives its numbers from
+  this project's own 2020-2026 spreads instead of citing legacy
+  per-MWh figures.
+- Single-zone depth over breadth: PSEG is the studied zone; the config
+  supports any public PJM zone but results are reported for PSEG.
+
+## Resume bullets
+
+Filled from actual results after the phase checkpoints:
+
+- Built an end-to-end demand forecasting pipeline for the PJM PSEG
+  zone (MySQL warehouse, 5 public sources, idempotent ingestion) and
+  delivered walk-forward day-ahead load forecasts with quantile
+  uncertainty bands at [X.XX]% MAPE, beating the seasonal-naive
+  operational baseline by [XX]%.
+- Designed a leakage-safe rare-event classifier for real-time price
+  spikes (top 5 percent of hours) reaching [0.XX] PR-AUC and [XX]%
+  recall at [XX]% precision out-of-sample, with SHAP attribution
+  translating capacity-stress drivers for non-technical stakeholders.
+- Quantified the operational cost of forecast error using day-ahead vs
+  real-time spreads: a persistent 1 percent under-forecast costs a
+  1,000 MW load-serving entity roughly $[XXX,XXX] per year, [XX]% of
+  it concentrated in spike hours the classifier flags in advance.
