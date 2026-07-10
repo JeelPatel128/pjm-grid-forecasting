@@ -1,9 +1,10 @@
 # Secrets: API keys and DB credentials live in .env only
 .env
 
-# Data directory is never committed. PJM Data Miner 2 terms prohibit
-# redistributing raw bulk exports, and raw pulls are large anyway.
-data/
+# Top-level data directory is never committed (anchored: src/data is code).
+# PJM Data Miner 2 terms prohibit redistributing raw bulk exports, and raw
+# pulls are large anyway.
+/data/
 
 # Python
 .venv/

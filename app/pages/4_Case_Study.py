@@ -59,7 +59,7 @@ fig.update_yaxes(title_text="$/MWh", row=1, col=1)
 fig.update_yaxes(title_text="probability", range=[0, 1], row=2, col=1)
 fig.update_layout(height=620, hovermode="x unified", legend=dict(orientation="h", y=1.06),
                   margin=dict(l=10, r=10, t=30, b=10))
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 st.caption(
     "Every probability shown is out-of-sample: the model was trained only on months "

@@ -48,16 +48,17 @@ deliberate access strategy):
   satisfies it. This project standardizes on the direct feed queries
   described above.
 
-### Actual coverage achieved
+### Actual coverage achieved (ingested 2026-07-09)
 
 | Table | Range | Rows |
 |---|---|---|
-| pjm_lmp_hourly (DA + RT, 3 nodes) | 2020-01-01 to present | filled after ingest |
-| pjm_load_hourly (PSEG) | 2020-01-01 to present | filled after ingest |
-| pjm_load_forecast_hourly (RTO, MIDATL) | 2020-01-01 to present | filled after ingest |
-| eia_demand_hourly / eia_fuel_mix_hourly | 2020-01-01 to present | filled after ingest |
-| weather_hourly (4 cities) | 2020-01-01 to present | filled after ingest |
-| gas_daily (Henry Hub) | 2020-01-02 to present | filled after ingest |
+| pjm_lmp_hourly (DA + RT; PSEG, WESTERN HUB, PJM-RTO) | 2020-01-01 to 2026-07-09 | 342,858 |
+| pjm_load_hourly (PSEG metered) | 2020-01-01 to 2026-07-08 | 57,119 |
+| pjm_load_forecast_hourly (RTO, MIDATL day-ahead vintage) | 2020-01-01 to 2026-07-10 | 113,528 |
+| eia_demand_hourly (D, DF, NG) | 2020-01-01 to 2026-07-08 | 57,053 |
+| eia_fuel_mix_hourly (8 fuel types) | 2020-01-01 to 2026-07-08 | 457,111 |
+| weather_hourly (4 cities) | 2020-01-01 to 2026-07-08 | 228,576 |
+| gas_daily (Henry Hub) | 2020-01-02 to 2026-07-06 | 1,624 |
 
 ## Architecture
 
@@ -103,21 +104,64 @@ The models forecast day D using only what exists the morning of D-1:
 
 ## Results
 
-Filled in by the phase checkpoints; see reports/ for the full tables.
+All results are walk-forward out-of-sample over 14 monthly folds
+(2025-06 through 2026-07), model retrained each fold on prior history.
 
-### Day-ahead load forecast (walk-forward, 12 monthly folds)
+### Day-ahead load forecast
 
-See `reports/phase1_load_forecast_metrics.csv`.
+| Zone | Model | MAPE | RMSE (MW) |
+|---|---|---|---|
+| PSEG | XGBoost + published DA forecasts | **3.30%** | 233 |
+| PSEG | XGBoost, weather/calendar/lags only | 3.97% | 280 |
+| PSEG | PJM MIDATL forecast, share-scaled | 6.52% | 443 |
+| PSEG | Seasonal naive (same hour last week) | 12.28% | 960 |
+| RTO | XGBoost + published DA forecasts | **1.72%** | 2,330 |
+| RTO | XGBoost, weather/calendar/lags only | 3.08% | 3,879 |
+| RTO | EIA published day-ahead forecast | 3.56% | 4,366 |
+| RTO | PJM published day-ahead forecast | 3.58% | 4,365 |
+| RTO | Seasonal naive | 8.91% | 12,349 |
 
-### Price spike classifier
+The p10/p90 quantile band (XGBoost pinball loss) is conformally
+calibrated walk-forward: each month's interval is widened by the
+conformity-score quantile of prior months' out-of-sample errors only
+(CQR). Raw tree quantiles covered only ~50% of actuals against the 80%
+nominal target; calibration lifts empirical coverage to ~65%. The
+remaining gap is reported rather than tuned away: it concentrates in
+record-setting months (June 2025) where the recent-past error
+distribution understates the present, a structural limit of any
+backward-looking interval under regime growth.
 
-See `reports/model_card.md` and `reports/phase2_spike_metrics.csv`.
-Accuracy is deliberately not reported: at a ~5 percent positive rate a
-silent model is ~95 percent accurate.
+### Price spike classifier (base rate 8.5%, threshold frozen before scoring)
 
-### Business value
+| Variant | PR-AUC | Precision | Recall | F1 |
+|---|---|---|---|---|
+| strict (pre-11:00 ET info only) | 0.699 | 0.624 | 0.857 | 0.722 |
+| with_dalmp (post-DA-close info) | 0.752 | 0.744 | 0.843 | 0.790 |
+| fixed $200 label, strict (sensitivity) | 0.500 | 0.802 | 0.261 | 0.394 |
 
-See `notebooks/02_dart_economics.ipynb` and `reports/case_study.md`.
+Accuracy is deliberately not reported anywhere: at an 8.5 percent
+positive rate a model that never fires is ~91 percent accurate.
+Full protocol and SHAP interpretation: `reports/model_card.md`.
+
+### Business value (details in notebooks/02_dart_economics.ipynb)
+
+Mean DART spread is **-$2.18/MWh in normal hours** (the day-ahead risk
+premium) and **+$35.24/MWh in spike hours**, a 16x per-MWh asymmetry.
+For a 1,000 MW load-serving entity, a persistent 1 percent
+under-forecast nets about **$49k/year of exposure, with 100 percent of
+the damage concentrated in spike hours** ($227k/yr in spike hours,
+partially offset by the normal-hour premium). The spike classifier
+exists to flag exactly those hours a day ahead.
+
+### Event case study (reports/case_study.md)
+
+The January 2026 cold event, the most extreme 5-day price window in
+the evaluation period, was fully anticipated: 100 percent of 114 spike
+hours flagged with 7 false alarms. The June 2025 record heat wave
+(PJM's 160.5 GW all-time peak, PSEG prices to $1,986/MWh) is analyzed
+as the honest failure mode: 40 percent in-event recall at the frozen
+threshold, with the misses explained (first out-of-sample month plus
+intra-day ramp scarcity invisible to day-ahead features).
 
 ## Reproduction
 
@@ -160,23 +204,30 @@ make app                     # streamlit app
   older vintage (mid-2010s); the notebook derives its numbers from
   this project's own 2020-2026 spreads instead of citing legacy
   per-MWh figures.
+- Prediction intervals under-cover in record-setting months (empirical
+  ~65% vs nominal 80% even after conformal calibration) because
+  backward-looking error distributions understate a growing regime;
+  treat the band as a floor on uncertainty, not a ceiling.
 - Single-zone depth over breadth: PSEG is the studied zone; the config
   supports any public PJM zone but results are reported for PSEG.
 
 ## Resume bullets
 
-Filled from actual results after the phase checkpoints:
-
-- Built an end-to-end demand forecasting pipeline for the PJM PSEG
-  zone (MySQL warehouse, 5 public sources, idempotent ingestion) and
-  delivered walk-forward day-ahead load forecasts with quantile
-  uncertainty bands at [X.XX]% MAPE, beating the seasonal-naive
-  operational baseline by [XX]%.
-- Designed a leakage-safe rare-event classifier for real-time price
-  spikes (top 5 percent of hours) reaching [0.XX] PR-AUC and [XX]%
-  recall at [XX]% precision out-of-sample, with SHAP attribution
-  translating capacity-stress drivers for non-technical stakeholders.
-- Quantified the operational cost of forecast error using day-ahead vs
-  real-time spreads: a persistent 1 percent under-forecast costs a
-  1,000 MW load-serving entity roughly $[XXX,XXX] per year, [XX]% of
-  it concentrated in spike hours the classifier flags in advance.
+- Built an end-to-end demand forecasting pipeline for the PJM grid
+  (MySQL warehouse, 5 public APIs, 1.26M rows, idempotent ingestion
+  with automated data quality flagging) and delivered day-ahead zonal
+  load forecasts with conformally calibrated uncertainty bands at
+  3.3% MAPE, a 73% error reduction against the seasonal-naive
+  operational baseline and ahead of the grid operator's published
+  forecast at RTO level (1.7% vs 3.6% MAPE).
+- Designed a leakage-safe rare-event classifier for real-time
+  electricity price spikes (top 8.5% of hours by capacity stress)
+  reaching 0.70 PR-AUC with 86% recall at 62% precision fully
+  out-of-sample, and translated SHAP attributions of grid stress
+  drivers (forecast load, hydro dispatch footprint, cold-snap gas
+  prices) into operations language for non-technical stakeholders.
+- Quantified the dollar cost of demand forecast error from day-ahead
+  vs real-time price spreads: for a 1,000 MW load-serving entity, a
+  persistent 1% under-forecast creates $227k/year of spike-hour
+  exposure with a 16x per-MWh cost asymmetry, 100% of net damage
+  concentrated in the hours the classifier flags a day in advance.

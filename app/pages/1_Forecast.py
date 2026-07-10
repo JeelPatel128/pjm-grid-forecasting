@@ -40,11 +40,14 @@ fig.add_trace(go.Scatter(x=sub.index, y=sub.y_true, name="actual", line=dict(col
 fig.add_trace(go.Scatter(x=sub.index, y=sub.p50, name="forecast (p50)", line=dict(color="#eb6834", width=1.8)))
 fig.update_layout(height=480, yaxis_title="MW", legend=dict(orientation="h", y=1.08),
                   margin=dict(l=10, r=10, t=30, b=10), hovermode="x unified")
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 st.caption(
     "Forecasts are strictly out-of-sample: each month is predicted by a model trained "
-    "only on prior history. The band is an XGBoost quantile (pinball loss) p10/p90 interval. "
-    "Features respect a day-ahead information set: no same-day load lags, prior-day gas price, "
-    "published day-ahead forecasts only."
+    "only on prior history. The band is an XGBoost quantile (pinball loss) p10/p90 interval, "
+    "conformally calibrated walk-forward using only prior months' out-of-sample errors "
+    "(nominal 80% target, ~65% empirical coverage; the gap concentrates in record-setting "
+    "months and is documented rather than tuned away). Features respect a day-ahead "
+    "information set: no same-day load lags, prior-day gas price, published day-ahead "
+    "forecasts only."
 )

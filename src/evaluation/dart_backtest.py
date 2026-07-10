@@ -61,10 +61,26 @@ def main(threshold: float | None = None):
         "",
         monthly.round(0).to_frame("pnl_usd").to_markdown(),
         "",
-        "The losing months are reported deliberately. A spike classifier",
-        "tuned for risk flagging over-fires relative to a PnL-optimal",
-        "trading rule; the point is that the signal is directionally real.",
-    ]
+        "## Honest reading",
+        "",
+    ] + (
+        [
+            "The rule loses money, and that is the finding. The classifier",
+            "predicts real-time capacity stress, and it does that well, but in",
+            "the hours it flags, the day-ahead market has usually priced the",
+            "same stress already (the with_dalmp variant's strength as a",
+            "feature is this trade's weakness as an edge). Beating DA-vs-RT",
+            "requires forecasting the market's ERROR, not the stress itself.",
+            "The classifier's economic value is where Phase 3 put it: hedging",
+            "and operational readiness for the load side, not virtual bidding.",
+        ]
+        if df.pnl.sum() < 0
+        else [
+            "The rule is gross-profitable before costs, but the losing months",
+            "show the edge is thin and regime dependent; the classifier is a",
+            "risk flag, not a trading system.",
+        ]
+    )
     (REPORTS_DIR / "dart_backtest.md").write_text("\n".join(lines))
     print("\n".join(lines[:16]))
     print("\nwritten to reports/dart_backtest.md")

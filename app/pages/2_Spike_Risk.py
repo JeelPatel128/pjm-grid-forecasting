@@ -39,7 +39,7 @@ fig.add_trace(go.Bar(x=day.index.hour, y=day.prob, marker_color=colors, name="sp
 fig.add_hline(y=thr, line_dash="dash", line_color="#6b7280")
 fig.update_layout(height=320, xaxis_title=f"hour of {last_day:%Y-%m-%d} (UTC)",
                   yaxis_title="probability", yaxis_range=[0, 1], margin=dict(l=10, r=10, t=20, b=10))
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 st.subheader("Historical hit/miss timeline")
 daily = df.resample("D").agg(spikes=("y_true", "sum"), max_prob=("prob", "max"), rt_max=("rt_lmp", "max"))
@@ -58,7 +58,7 @@ for label, g in daily.groupby("outcome"):
                               hovertemplate="%{x|%Y-%m-%d}<br>max RT $%{y:,.0f}/MWh"))
 fig2.update_layout(height=380, yaxis_title="daily max RT LMP ($/MWh)", yaxis_type="log",
                    legend=dict(orientation="h", y=1.1), margin=dict(l=10, r=10, t=20, b=10))
-st.plotly_chart(fig2, use_container_width=True)
+st.plotly_chart(fig2, width="stretch")
 
 counts = daily.outcome.value_counts()
 c1, c2, c3, c4 = st.columns(4)

@@ -133,15 +133,43 @@ def evaluate(zone: str, n_folds: int = 12) -> pd.DataFrame:
     return table
 
 
+def conformalize(y: pd.Series, q: pd.DataFrame, target_coverage: float = 0.8) -> pd.DataFrame:
+    """Walk-forward conformalized quantile regression (CQR).
+
+    Raw XGBoost pinball intervals under-cover (tree quantiles cannot
+    extrapolate), so each month's interval is widened by the
+    target-coverage quantile of conformity scores max(p10-y, y-p90)
+    computed on PRIOR months' out-of-sample predictions only. The first
+    month has no calibration history and keeps its raw interval.
+    """
+    q = q.copy()
+    months = y.index.to_period("M")
+    score = pd.concat([q["p10"] - y, y - q["p90"]], axis=1).max(axis=1)
+    for m in sorted(months.unique()):
+        past = score[months < m].dropna()
+        if len(past) < 100:
+            continue
+        adj = past.quantile(target_coverage)
+        mask = months == m
+        q.loc[mask, "p10"] -= adj
+        q.loc[mask, "p90"] += adj
+    return q
+
+
 def _save_predictions(zone: str, y: pd.Series, results: dict):
-    """Persist walk-forward p50 plus quantile forecasts for the app."""
+    """Persist walk-forward p50 plus conformalized quantile bands."""
     with get_engine().begin() as conn:
         conn.execute(text(RESULTS_DDL))
     best = "xgb_with_fc" if "xgb_with_fc" in results else "xgb_without_fc"
     out = pd.DataFrame({"timestamp_utc": y.index, "zone": zone, "y_true": y.values,
                         "p50": results[best].values,
                         "seasonal_naive": results["seasonal_naive"].values})
-    q = train_quantile_models(zone, eval_index=y.index)
+    q_raw = train_quantile_models(zone, eval_index=y.index)
+    raw_cov = ((y >= q_raw.p10) & (y <= q_raw.p90)).mean()
+    q = conformalize(y, q_raw)
+    cov = ((y >= q.p10) & (y <= q.p90)).mean()
+    log.info("%s p10-p90 coverage: raw %.1f%% -> conformalized %.1f%% (target 80%%)",
+             zone, 100 * raw_cov, 100 * cov)
     out["p10"], out["p90"] = q["p10"].values, q["p90"].values
     upsert_dataframe(out, "load_forecast_results")
 

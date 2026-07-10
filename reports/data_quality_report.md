@@ -1,6 +1,6 @@
 # Data Quality Report
 
-Generated: 2026-07-10 02:08 UTC
+Generated: 2026-07-10 02:42 UTC
 
 EIA-930 is preliminary as-is data; PJM settlement data is stronger but
 not immune to gaps. Policy: flag, never silently drop or impute.
