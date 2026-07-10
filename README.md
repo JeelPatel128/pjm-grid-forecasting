@@ -186,6 +186,24 @@ make app                     # streamlit app
 `python refresh_data.py` tops up the warehouse incrementally with a
 2-day overlap to absorb revisions to preliminary data.
 
+## Stretch analyses
+
+- **ERCOT comparison** (`notebooks/03_ercot_comparison.ipynb`): same
+  hours, two market designs. PSEG and the ERCOT hub average track each
+  other through p99, but the extreme tail diverges: p99.9 of $685/MWh
+  in ERCOT vs $437 in PSEG and a max of $3,060 vs $1,986 over 2024 to
+  2025. Energy-only ERCOT routes scarcity through price; PJM routes
+  part of it through the capacity auction, which is the record-auction
+  story motivating this project.
+- **DART virtual-bid backtest** (`reports/dart_backtest.md`): trading
+  the spike signal (buy DA, sell RT above the operating threshold)
+  LOSES $5,346/MW gross over 14 months, 6 losing months, and that
+  negative result is reported as the finding. The classifier predicts
+  real-time stress, but the day-ahead market usually prices that same
+  stress already; beating DART requires forecasting the market's error,
+  not the stress. The model's value is hedging and readiness, not
+  virtual bidding.
+
 ## Limitations
 
 - EIA-930 is preliminary, as-reported data; values revise after
