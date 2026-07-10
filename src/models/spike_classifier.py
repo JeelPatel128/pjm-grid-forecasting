@@ -274,6 +274,19 @@ is the sensitivity run against the fixed threshold label.
 
 See reports/figures/phase2_shap_summary_*.png and dependence plots.
 
+## Anatomy of a spike (plain English, from the SHAP plots)
+Day-ahead forecast load for MIDATL and the RTO dominates: a spike is
+first and foremost a tight-grid day that was visible the afternoon
+before. The hydro generation share 48 hours earlier is the standout
+non-obvious driver: hydro is the system's flexible scarcity resource,
+so heavy hydro dispatch two days ago is a footprint of ongoing stress.
+Temperature works both directions: low 24h max temperature combined
+with expensive gas marks winter-morning spike risk, while summer heat
+risk is largely absorbed into the forecast-load channel. The trailing
+30-day spike frequency reads mildly negative, an honest artifact of
+the adaptive label: a spike-heavy month raises the rolling p95 bar
+that the next hour must clear.
+
 ## Limitations
 - EIA-930 inputs are preliminary as-is data.
 - ERA5 realized weather proxies for a day-ahead weather forecast, which
@@ -282,3 +295,7 @@ See reports/figures/phase2_shap_summary_*.png and dependence plots.
   market and data-center-driven regime shifts may move the base rate.
 """
     (REPORTS_DIR / "model_card.md").write_text(card)
+
+
+if __name__ == "__main__":
+    main()

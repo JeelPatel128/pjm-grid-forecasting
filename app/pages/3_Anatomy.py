@@ -16,15 +16,20 @@ The spike classifier is an XGBoost model, and SHAP decomposes every prediction
 into per-feature contributions. Below is what the model actually learned,
 translated from the plots.
 
-**The plain-English story.** A day-ahead spike warning fires when several
-stresses stack: PJM-wide **forecast load** is high (the grid is tight before
-the day even starts), **cooling degree hours** say the afternoon will be hot
-across the population centers, the **forecast load ramp** into the evening is
-steep (thermal units must chase the ramp), **gas is expensive** (the marginal
-unit's fuel sets the price ceiling higher), and the market has **spiked
-recently** (trailing 30-day spike frequency captures regime persistence,
-outages, and tight reserves that are invisible in public day-ahead data).
-No single feature is decisive; the model prices the coincidence.
+**The plain-English story, from the actual SHAP values.** The two dominant
+drivers are PJM's **day-ahead forecast load** for the Mid-Atlantic region and
+for the RTO: when the grid expects a tight day, spike risk is already loaded
+before real time begins. The third driver is unexpected and the most
+interesting: the **hydro share of generation two days earlier**. Hydro is
+PJM's flexible scarcity resource, dispatched hardest when the system is
+stressed, so seeing it run hot 48 hours ago is a footprint of ongoing
+capacity stress. **Cold, not just heat, matters**: low 24h max temperature
+with **expensive gas** flags winter morning spikes (gas-fired marginal units
+with heating demand), while summer risk arrives mostly through the forecast
+load channel. One honest artifact: because the spike label adapts (rolling
+p95), a month full of spikes RAISES the bar, so high trailing spike frequency
+reads as mildly negative. No single feature is decisive; the model prices
+the coincidence of stresses.
 """
 )
 
