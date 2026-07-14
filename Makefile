@@ -1,5 +1,7 @@
 PY = .venv/bin/python
 
+.PHONY: ingest validate quality refresh app test
+
 ingest:
 	$(PY) -m src.data.run_all
 

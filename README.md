@@ -1,5 +1,26 @@
 # PJM Grid Demand Forecasting and Price Spike Anatomy
 
+## Headline Results
+
+- **Beats the grid operator's own forecast**: 1.72% MAPE on day-ahead
+  RTO-level load, walk-forward out-of-sample, vs 3.56% for EIA's and
+  3.58% for PJM's published day-ahead forecasts over the same hours.
+- **Rare-event price spike classifier**: 0.70 PR-AUC (0.75 with
+  post-DA-close features) at an 8.5% base rate, with 86% recall at 62%
+  precision on a threshold frozen before scoring.
+- **DART asymmetry, priced**: the day-ahead vs real-time spread averages
+  -$2.18/MWh in normal hours but +$35.24/MWh in spike hours — a 16x
+  per-MWh asymmetry that concentrates 100% of the net cost of
+  under-forecasting into exactly the hours the classifier flags.
+- **Honest failures, disclosed**: the June 2025 record heat wave is
+  analyzed as the model's failure mode (40% in-event recall), and a
+  DART virtual-bid backtest of the spike signal *loses* money — the
+  model's value is hedging and readiness, not trading.
+
+Dashboard walkthrough with screenshots: [SCREENSHOTS.md](SCREENSHOTS.md)
+
+## Overview
+
 Probabilistic day-ahead load forecasting and rare-event price spike
 classification for the PSEG zone (northern New Jersey) of PJM, built
 end to end on public data with a MySQL warehouse, leakage-safe XGBoost
@@ -163,29 +184,6 @@ as the honest failure mode: 40 percent in-event recall at the frozen
 threshold, with the misses explained (first out-of-sample month plus
 intra-day ramp scarcity invisible to day-ahead features).
 
-## Reproduction
-
-```bash
-git clone <repo>
-cd pjm-grid-forecasting
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-brew install libomp   # macOS only: OpenMP runtime for XGBoost
-cp .env.example .env        # add your EIA key and MySQL credentials
-mysql -u root -p -e "CREATE DATABASE pjm_grid;
-  CREATE USER 'pjm'@'localhost' IDENTIFIED BY '<password>';
-  GRANT ALL PRIVILEGES ON pjm_grid.* TO 'pjm'@'localhost';"
-make ingest                  # full history, ~30-45 min on first run
-make validate                # phase 0 checkpoint
-python -m src.models.load_forecast   # phase 1
-python -m src.models.spike_classifier  # phase 2
-python -m src.evaluation.case_study    # phase 3
-make app                     # streamlit app
-```
-
-`python refresh_data.py` tops up the warehouse incrementally with a
-2-day overlap to absorb revisions to preliminary data.
-
 ## Stretch analyses
 
 - **ERCOT comparison** (`notebooks/03_ercot_comparison.ipynb`): same
@@ -228,6 +226,29 @@ make app                     # streamlit app
   treat the band as a floor on uncertainty, not a ceiling.
 - Single-zone depth over breadth: PSEG is the studied zone; the config
   supports any public PJM zone but results are reported for PSEG.
+
+## Reproduction
+
+```bash
+git clone https://github.com/JeelPatel128/pjm-grid-forecasting.git
+cd pjm-grid-forecasting
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+brew install libomp   # macOS only: OpenMP runtime for XGBoost
+cp .env.example .env        # add your EIA key and MySQL credentials
+mysql -u root -p -e "CREATE DATABASE pjm_grid;
+  CREATE USER 'pjm'@'localhost' IDENTIFIED BY '<password>';
+  GRANT ALL PRIVILEGES ON pjm_grid.* TO 'pjm'@'localhost';"
+make ingest                  # full history, ~30-45 min on first run
+make validate                # phase 0 checkpoint
+python -m src.models.load_forecast   # phase 1
+python -m src.models.spike_classifier  # phase 2
+python -m src.evaluation.case_study    # phase 3
+make app                     # streamlit app
+```
+
+`python refresh_data.py` tops up the warehouse incrementally with a
+2-day overlap to absorb revisions to preliminary data.
 
 ## Resume bullets
 
